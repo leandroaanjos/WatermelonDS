@@ -45,4 +45,5 @@ data class EmulatorConfiguration(
         val wfcSettingsPath: String? = null,
         val micGain: Int = 1,
         val preferOpenSlForLowLatency: Boolean = false,
+        val performanceHintBudgetPercent: Int = 100,
 )

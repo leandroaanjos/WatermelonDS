@@ -109,6 +109,7 @@ android {
         create("gitHub") {
             dimension = "version"
             isDefault = true
+            applicationIdSuffix = ".elite8"
             signingConfig = signingConfigs.getByName("release")
             resValue("bool", "adrenotools_enabled", "true")
             externalNativeBuild {

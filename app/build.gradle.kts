@@ -2,6 +2,8 @@ import com.android.build.gradle.internal.cxx.configure.gradleLocalProperties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
+apply(from = "gpu_driver.gradle.kts")
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -136,10 +138,13 @@ android {
         // Adds exported schema location as test app assets.
         getByName("androidTest").assets.directories += "$projectDir/schemas"
         getByName("main").jniLibs.srcDir("$buildDir/generated/librashader/jniLibs")
+        getByName("main").jniLibs.srcDir("$buildDir/generated/gpuDriver/jniLibs")
+        getByName("main").assets.srcDir("$buildDir/generated/gpuDriver/assets")
     }
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            keepDebugSymbols += "**/libvulkan*.so"
         }
     }
     compileOptions {

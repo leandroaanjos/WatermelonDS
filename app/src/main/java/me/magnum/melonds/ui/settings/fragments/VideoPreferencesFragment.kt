@@ -608,7 +608,7 @@ class VideoPreferencesFragment : BasePreferenceFragment(), PreferenceFragmentTit
         } else {
             getString(R.string.video_vulkan_driver_active_system)
         }
-        removePreference.isVisible = installedDrivers.isNotEmpty()
+        removePreference.isVisible = installedDrivers.any { it.id != "bundled-turnip" }
     }
 
     private fun showRemoveVulkanDriverDialog(
@@ -616,15 +616,16 @@ class VideoPreferencesFragment : BasePreferenceFragment(), PreferenceFragmentTit
         removePreference: Preference,
     ) {
         val installedDrivers = settingsRepository.getInstalledVulkanDrivers()
-        if (installedDrivers.isEmpty()) {
+        val removableDrivers = installedDrivers.filterNot { it.id == "bundled-turnip" }
+        if (removableDrivers.isEmpty()) {
             Toast.makeText(requireContext(), R.string.video_vulkan_driver_no_custom, Toast.LENGTH_SHORT).show()
             return
         }
 
         AlertDialog.Builder(requireContext())
             .setTitle(R.string.video_vulkan_driver_remove)
-            .setItems(installedDrivers.map { it.displayName }.toTypedArray()) { _, which ->
-                val driver = installedDrivers[which]
+            .setItems(removableDrivers.map { it.displayName }.toTypedArray()) { _, which ->
+                val driver = removableDrivers[which]
                 removeVulkanDriver(driver, modePreference, removePreference)
             }
             .setNegativeButton(android.R.string.cancel, null)

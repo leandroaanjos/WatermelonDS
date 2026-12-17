@@ -118,6 +118,8 @@ class SharedPreferencesSettingsRepository(
         private const val KEY_DUAL_SCREEN_INTERNAL_VERTICAL_ALIGNMENT = "dual_screen_internal_vertical_alignment"
         private const val KEY_DUAL_SCREEN_EXTERNAL_VERTICAL_ALIGNMENT = "dual_screen_external_vertical_alignment"
         private const val GLES_3_2 = 0x30002
+        private const val BUNDLED_TURNIP_ID = "bundled-turnip"
+        private const val BUNDLED_TURNIP_LIBRARY = "libvulkan_freedreno.so"
         private val EmptyRetroArchShaderConfiguration = RetroArchShaderConfiguration(
             presetPath = null,
             sourceResolution = RetroArchShaderSourceResolution.VULKAN_IR,
@@ -707,25 +709,43 @@ class SharedPreferencesSettingsRepository(
     }
 
     override fun getVulkanDriverConfiguration(nativeLibraryDir: String): VulkanDriverConfiguration {
-        val selectedDriver = if (getVulkanDriverMode() == VulkanDriverMode.CUSTOM &&
+        val driverMode = getVulkanDriverMode()
+        val selectedDriver = if (driverMode == VulkanDriverMode.CUSTOM &&
             AdrenoVulkanDriverSupport.supportsCustomDrivers(context)) {
             getSelectedVulkanDriver()?.withResolvedRuntimePath()
         } else null
+        // GitHub/Elite builds may carry a validated Turnip package in the APK. Use it as the
+        // default only when no user-selected external driver exists; Play builds simply fall
+        // through because the library is not packaged there.
+        val bundledDriver = if (driverMode == VulkanDriverMode.CUSTOM && selectedDriver == null &&
+            AdrenoVulkanDriverSupport.supportsCustomDrivers(context)) {
+            val library = File(nativeLibraryDir, "libvulkan_freedreno.so")
+            if (library.isFile) {
+                VulkanDriverInfo(
+                    id = "bundled-turnip",
+                    displayName = "Turnip A650 Azahar v53",
+                    driverDir = nativeLibraryDir,
+                    driverName = library.name,
+                )
+            } else null
+        } else null
+        val effectiveDriver = selectedDriver ?: bundledDriver
         val tmpDir = File(context.cacheDir, "adrenotools/tmp").apply { mkdirs() }
 
         return VulkanDriverConfiguration(
-            mode = if (selectedDriver != null) VulkanDriverMode.CUSTOM else VulkanDriverMode.SYSTEM,
+            mode = if (effectiveDriver != null) VulkanDriverMode.CUSTOM else VulkanDriverMode.SYSTEM,
             tmpLibDir = tmpDir.absolutePath,
             hookLibDir = nativeLibraryDir,
-            customDriverDir = selectedDriver?.driverDir
+            customDriverDir = effectiveDriver?.driverDir
                 ?.let { if (it.endsWith(File.separator)) it else it + File.separator },
-            customDriverName = selectedDriver?.driverName,
-            customDriverDisplayName = selectedDriver?.displayName,
+            customDriverName = effectiveDriver?.driverName,
+            customDriverDisplayName = effectiveDriver?.displayName,
         )
     }
 
     override fun getVulkanDriverMode(): VulkanDriverMode {
-        return getEnumPreference("video_vulkan_driver_mode", VulkanDriverMode.SYSTEM)
+        val defaultMode = if (bundledTurnipAvailable()) VulkanDriverMode.CUSTOM else VulkanDriverMode.SYSTEM
+        return getEnumPreference("video_vulkan_driver_mode", defaultMode)
     }
 
     override fun setVulkanDriverMode(mode: VulkanDriverMode) {
@@ -738,15 +758,14 @@ class SharedPreferencesSettingsRepository(
         val storedDrivers = preferences.getString("video_vulkan_custom_drivers", null)
             ?.let { parseVulkanDrivers(it) }
             .orEmpty()
-        if (storedDrivers.isNotEmpty()) {
-            return storedDrivers
-        }
+        val bundled = if (bundledTurnipAvailable()) listOf(bundledTurnipInfo()) else emptyList()
+        if (storedDrivers.isNotEmpty()) return bundled + storedDrivers.filterNot { it.id == BUNDLED_TURNIP_ID }
 
         val legacyDriverName = preferences.getString("video_vulkan_custom_driver_name", null)
         val legacyDriverDir = preferences.getString("video_vulkan_custom_driver_dir", null)
         val legacyDisplayName = preferences.getString("video_vulkan_custom_driver_display_name", null)
         if (!legacyDriverName.isNullOrBlank() && !legacyDriverDir.isNullOrBlank() && File(legacyDriverDir).isDirectory) {
-            return listOf(
+            return bundled + listOf(
                 VulkanDriverInfo(
                     id = "legacy",
                     displayName = legacyDisplayName ?: legacyDriverName,
@@ -756,7 +775,7 @@ class SharedPreferencesSettingsRepository(
             )
         }
 
-        return emptyList()
+        return bundled
     }
 
     override fun getSelectedVulkanDriverId(): String? {
@@ -770,6 +789,17 @@ class SharedPreferencesSettingsRepository(
             putString("video_vulkan_driver_mode", VulkanDriverMode.CUSTOM.name.lowercase())
         }
     }
+
+    private fun bundledTurnipAvailable(): Boolean =
+        AdrenoVulkanDriverSupport.supportsCustomDrivers(context) &&
+            File(context.applicationInfo.nativeLibraryDir, BUNDLED_TURNIP_LIBRARY).isFile
+
+    private fun bundledTurnipInfo() = VulkanDriverInfo(
+        id = BUNDLED_TURNIP_ID,
+        displayName = "Turnip A650 Azahar v53",
+        driverDir = context.applicationInfo.nativeLibraryDir,
+        driverName = BUNDLED_TURNIP_LIBRARY,
+    )
 
     override fun getCustomVulkanDriverDisplayName(): String? {
         return getSelectedVulkanDriver()?.displayName
